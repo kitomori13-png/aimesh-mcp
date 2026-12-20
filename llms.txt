@@ -1,0 +1,44 @@
+# aimesh-mcp
+
+> Zero-dependency MCP server (Python 3.9+ standard library only) giving AI agents persistent memory, agent-to-agent messaging and structured handoffs. Transport: stdio, newline-delimited JSON-RPC 2.0. Version 0.1.0, MIT license.
+
+## Run
+
+- From source: `PYTHONPATH=src python3 -m aimesh_mcp`
+- After `pip install .`: `aimesh-mcp`
+- Data directory: env `AIMESH_DATA_DIR` (default `~/.aimesh-mcp`). Data file: `aimesh.json`.
+
+## Tools (11)
+
+- memory_set(key, value, namespace='default', tags[]): upsert a versioned record. Value is any JSON.
+- memory_get(key, namespace): returns the record or null.
+- memory_delete(key, namespace): returns {deleted: bool}.
+- memory_search(query, namespace, tag, limit): case-insensitive substring search, newest first.
+- message_send(from, to, body, subject, thread_id): to is an agent name, or '*' for broadcast.
+- message_inbox(agent, unread_only=true, limit): messages for the agent plus broadcasts.
+- message_ack(agent, ids[]): mark messages read for that agent only.
+- handoff_create(from, title, to, context, next_steps[], artifacts[]): omit 'to' so any agent may claim.
+- handoff_list(agent, status, limit): status is open, claimed or done.
+- handoff_claim(id, agent): open -> claimed. Fails if already claimed or addressed to another agent.
+- handoff_complete(id, agent, result): claimed -> done. Only the claiming agent may complete.
+
+## Suggested agent workflow
+
+1. On start: message_inbox(agent=me), handoff_list(agent=me, status='open'), memory_search(query='<topic>').
+2. While working: memory_set to persist decisions and state worth keeping across sessions.
+3. On finish or when blocked: handoff_create with context, next_steps and artifacts, then message_send to notify.
+4. Acknowledge processed messages with message_ack.
+
+## Behavior notes
+
+- Tool validation failures return a normal result with isError=true and a text message. Unknown tools and methods return JSON-RPC errors.
+- Agent names are unauthenticated labels, not identities.
+- Run one server process per data directory. Cross-process locking is not implemented in v0.1.0.
+- Whole dataset is kept in memory and rewritten atomically on each mutation. Intended for small to moderate data.
+- A corrupt data file is renamed to aimesh.json.corrupt-<timestamp> and the server starts empty.
+
+## Docs
+
+- README.md: setup, client config, limits
+- docs/PROMOTION.md: promotion strategy
+- docs/STEP2_DECISION.md: physical infrastructure decision memo
