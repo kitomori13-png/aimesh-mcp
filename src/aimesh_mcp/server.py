@@ -5,7 +5,7 @@ import sys
 
 from .store import Store
 
-SERVER_INFO = {'name': 'aimesh-mcp', 'version': '0.1.0'}
+SERVER_INFO = {'name': 'aimesh-mcp', 'version': '0.1.1'}
 SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05']
 
 S = {'type': 'string'}
@@ -73,6 +73,20 @@ TOOLS = {
     ),
 }
 
+ANNOTATIONS = {
+    'memory_set':       {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'memory_get':       {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'memory_delete':    {'readOnlyHint': False, 'destructiveHint': True,  'idempotentHint': True,  'openWorldHint': False},
+    'memory_search':    {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'message_send':     {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'message_inbox':    {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'message_ack':      {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'handoff_create':   {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'handoff_list':     {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'handoff_claim':    {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'handoff_complete': {'readOnlyHint': False, 'destructiveHint': True,  'idempotentHint': False, 'openWorldHint': False},
+}
+
 
 def _err(mid, code, message):
     return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': code, 'message': message}}
@@ -98,7 +112,10 @@ def handle(store, msg):
     if method == 'ping':
         return {'jsonrpc': '2.0', 'id': mid, 'result': {}}
     if method == 'tools/list':
-        tools = [{'name': n, 'description': d, 'inputSchema': sc} for n, (d, sc, _f) in TOOLS.items()]
+        tools = [
+            {'name': n, 'description': d, 'inputSchema': sc, 'annotations': ANNOTATIONS[n]}
+            for n, (d, sc, _f) in TOOLS.items()
+        ]
         return {'jsonrpc': '2.0', 'id': mid, 'result': {'tools': tools}}
     if method == 'tools/call':
         name = params.get('name')

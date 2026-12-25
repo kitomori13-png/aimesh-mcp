@@ -41,6 +41,35 @@ class ServerTests(unittest.TestCase):
         for n in ('memory_set', 'message_send', 'handoff_create', 'handoff_complete'):
             self.assertIn(n, names)
 
+    def test_tool_annotations(self):
+        r = handle(self.s, {'jsonrpc': '2.0', 'id': 99, 'method': 'tools/list'})
+        tools = {t['name']: t for t in r['result']['tools']}
+        self.assertEqual(len(tools), 11)
+
+        required_keys = {'readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'}
+
+        for name, tool in tools.items():
+            with self.subTest(tool=name):
+                self.assertIn('annotations', tool, f'{name} missing annotations')
+                ann = tool['annotations']
+                self.assertEqual(set(ann.keys()), required_keys,
+                                 f'{name} annotations keys mismatch')
+                for key in required_keys:
+                    self.assertIsInstance(ann[key], bool,
+                                          f'{name}.{key} must be bool')
+                self.assertFalse(ann['openWorldHint'],
+                                 f'{name}.openWorldHint must be False')
+
+        # Spot-check specific values from the spec table
+        self.assertTrue(tools['memory_get']['annotations']['readOnlyHint'])
+        self.assertFalse(tools['memory_get']['annotations']['destructiveHint'])
+        self.assertTrue(tools['memory_get']['annotations']['idempotentHint'])
+        self.assertTrue(tools['memory_delete']['annotations']['destructiveHint'])
+        self.assertFalse(tools['message_send']['annotations']['idempotentHint'])
+        self.assertTrue(tools['handoff_list']['annotations']['readOnlyHint'])
+        self.assertFalse(tools['handoff_complete']['annotations']['idempotentHint'])
+        self.assertTrue(tools['handoff_complete']['annotations']['destructiveHint'])
+
     def test_unknown_method_and_tool(self):
         r = handle(self.s, {'jsonrpc': '2.0', 'id': 3, 'method': 'nope'})
         self.assertEqual(r['error']['code'], -32601)
