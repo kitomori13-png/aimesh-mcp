@@ -42,3 +42,9 @@
 - README.md: setup, client config, limits
 - docs/PROMOTION.md: promotion strategy
 - docs/STEP2_DECISION.md: physical infrastructure decision memo
+
+## Design Principles
+
+1. Self-regulated safety boundaries via explicit tool annotations
+2. Open standards for healthy multi-agent interoperability
+3. Minimal-resource, zero-dependency efficiency
