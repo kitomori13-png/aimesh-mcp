@@ -1,4 +1,4 @@
-# aimesh-mcp v0.1.0
+# aimesh-mcp v0.1.1
 [![M8ven Score](https://m8ven.ai/badge/mcp/kitomori13-png-aimesh-mcp-quxs3n?v=4f52a1a530d82f80c643259838ee05f2)](https://m8ven.ai/mcp/kitomori13-png-aimesh-mcp-quxs3n?s=readme)
 A zero-dependency MCP (Model Context Protocol) server that gives AI agents three things they need to work together across sessions:
 
@@ -66,7 +66,16 @@ Tool failures such as validation errors are returned as MCP results with `isErro
 python3 -m unittest discover -s test -v
 ```
 
-The suite has 19 tests. They cover the store, the JSON-RPC handler, and a real subprocess stdio round trip.
+The suite has 20 tests. They cover the store, the JSON-RPC handler, and a real subprocess stdio round trip.
+
+## Agensi.io Skill Package
+
+This project includes an `agensi-skill/` directory for listing on [Agensi.io](https://agensi.io) as a free skill. The package contains:
+
+- **SKILL.md**: Skill metadata and CLI usage examples
+- **LISTING_GUIDE.md**: Step-by-step guide (English & Japanese) for listing on Agensi.io at $0
+
+To list: ZIP the `agensi-skill/`, `src/`, `test/`, `README.md`, and `LICENSE` files, then submit to Agensi.io with price set to $0.
 
 ## Limits and honest notes
 
