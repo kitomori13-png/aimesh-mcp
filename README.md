@@ -1,5 +1,5 @@
 # aimesh-mcp v0.1.0
-
+[![M8ven Score](https://m8ven.ai/badge/mcp/kitomori13-png-aimesh-mcp-quxs3n?v=4f52a1a530d82f80c643259838ee05f2)](https://m8ven.ai/mcp/kitomori13-png-aimesh-mcp-quxs3n?s=readme)
 A zero-dependency MCP (Model Context Protocol) server that gives AI agents three things they need to work together across sessions:
 
 1. **Persistent memory**: a namespaced, versioned key-value store.
