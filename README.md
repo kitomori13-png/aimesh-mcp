@@ -88,3 +88,9 @@ To list: ZIP the `agensi-skill/`, `src/`, `test/`, `README.md`, and `LICENSE` fi
 ## License
 
 MIT
+
+
+## AI-Native Discovery & Mesh Topology
+- **LLM Index:** [`llms.txt`](llms.txt) | [`llms-full.txt`](llms-full.txt)
+- **Machine Manifest:** [`aimesh-manifest.json`](aimesh-manifest.json)
+- **Mesh Hub:** https://github.com/kitomori13-png/aimesh-mcp

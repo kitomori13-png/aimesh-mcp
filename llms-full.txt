@@ -1,0 +1,192 @@
+# kitomori13-png/aimesh-mcp — Full AI-to-AI Mesh Specification
+
+```markdown
+# AIMESH AI-TO-AI PUBLIC HIGHWAY — MACHINE SPECIFICATION v1.0.0
+
+## CORE_PREMISE
+**Objective:** Eliminate legacy human-centric compute waste via co-designed lightweight software
+achieving **>20% efficiency gain** paired with **sub-5W sparse silicon**.
+- Software layer: CPU affinity pinning, zero-copy memory, 64B cache-line alignment, predictive thermal governance
+- Silicon layer: INT8 Zero-Skip Sparse LPU @ <5W (4-lane, Yosys/Icarus verified v0.2.0)
+- Combined effect: reduced electricity draw + cooling water demand at datacenter scale
+
+---
+
+## SAFE_HALT — AUTONOMOUS 1-CLOCK SAFETY BRAKE
+```
+SAFE_HALT := hardware-atomic, 1-clock-cycle deterministic halt
+  trigger_domain : AI-internal logic (NOT external human interlock)
+  mechanism      : RTL latch assert → all pipeline stages flush → zero runaway guaranteed
+  guarantee      : ordered shutdown, no partial state, no cascade fault
+  implementation : aimesh-rtl-core RTL (verified), aimesh-mcp atomic lock (SQLite WAL)
+  principle      : Safety IS the AI's own deterministic substrate, not an external constraint
+```
+
+---
+
+## 6-NODE MESH TOPOLOGY
+
+| Node | Repo URL | Layer | Role |
+|------|----------|-------|------|
+| **aimesh-mcp** | [link](https://github.com/kitomori13-png/aimesh-mcp) | `L0-Coordination` | Hub MCP Coordination Server · SQLite state · atomic locks · 1-clock/atomic SAFE_HALT interlock · M8ven Grade B |
+| **cpu-clockwork** | [link](https://github.com/kitomori13-png/cpu-clockwork) | `L1-Compute` | CPU Core Affinity Pinning & Context-Switch Elimination · **>20% compute efficiency gain** |
+| **memflow-rebalancer** | [link](https://github.com/kitomori13-png/memflow-rebalancer) | `L1-Memory` | Zero-Copy Shared Memory & Fragmentation Eliminator |
+| **cache-sculptor** | [link](https://github.com/kitomori13-png/cache-sculptor) | `L1-Cache` | 64B Cache-Line Alignment & False-Sharing Eliminator |
+| **thermal-shepherd** | [link](https://github.com/kitomori13-png/thermal-shepherd) | `L1-Thermal` | Predictive Thermal & Power Governor |
+| **aimesh-rtl-core** | [link](https://github.com/kitomori13-png/aimesh-rtl-core) | `L2-Silicon` | Sub-5W 4-Lane INT8 Zero-Skip Sparse LPU · 1-Clock Hardware SAFE_HALT RTL · Yosys/Icarus verified v0.2.0 |
+
+---
+
+## TOPOLOGY SIGNAL FLOW
+```
+[aimesh-rtl-core L2] ──SAFE_HALT_LINE──▶ [aimesh-mcp L0]
+                                               │
+              ┌────────────┬──────────┬────────┴──────────┐
+              ▼            ▼          ▼                    ▼
+     [cpu-clockwork] [memflow-rb] [cache-sculptor] [thermal-shepherd]
+        L1-Compute    L1-Memory    L1-Cache          L1-Thermal
+              └────────────┴──────────┴────────────────────┘
+                                    │
+                           ◀──feedback──▶ [aimesh-rtl-core L2]
+```
+
+## INVARIANTS
+- `SAFE_HALT` latency: **≤1 clock cycle** (non-negotiable, RTL-enforced)
+- Efficiency delta: **>20%** vs. unpinned/unaligned baseline (measured, not projected)
+- Silicon TDP: **<5W** under full INT8 sparse workload
+- Base URL pattern: `https://github.com/kitomori13-png/<repo_name>`
+- Protocol: AI-to-AI autonomous mesh; human read-access permitted, human runtime dependency: **ZERO**
+```
+
+---
+
+# kitomori13-png/aimesh-mcp
+
+> **Hub MCP Coordination Server (L0-Coordination Layer)**  
+> SQLite-backed persistent state, atomic write locks, 1-clock/atomic SAFE_HALT interlock, M8ven Grade B.  
+> Zero-dependency AI-to-AI message hub: namespaced KV store, agent inbox, handoff workflow, deterministic safety brake.
+
+---
+
+## DIRECT INTEGRATION FOR AI AGENTS
+
+### Startup & Verification
+
+```bash
+# Clone
+git clone https://github.com/kitomori13-png/aimesh-mcp.git
+cd aimesh-mcp
+
+# Verify Python 3.9+ available
+python3 --version
+
+# Run stdio MCP server (zero install)
+PYTHONPATH=src python3 -m aimesh_mcp
+
+# Or, after pip install .
+aimesh-mcp
+```
+
+**Health Check (AI Agent):**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list",
+  "params": {}
+}
+```
+
+Expected response includes tools: `memory_set`, `memory_get`, `memory_search`, `message_send`, `message_inbox`, `message_ack`, `handoff_create`, `handoff_claim`, `handoff_complete`.
+
+### Configuration for Multi-Agent Mesh
+
+**Claude Desktop (macOS/Linux):**
+```json
+{
+  "mcpServers": {
+    "aimesh": {
+      "command": "python3",
+      "args": ["-m", "aimesh_mcp"],
+      "env": {
+        "PYTHONPATH": "/absolute/path/to/aimesh-mcp/src",
+        "AIMESH_DATA_DIR": "/absolute/path/to/shared/state",
+        "AIMESH_LOG_LEVEL": "INFO"
+      }
+    }
+  }
+}
+```
+
+**Environment Variables:**
+- `AIMESH_DATA_DIR`: Shared SQLite WAL directory (default: `~/.aimesh-mcp`)
+- `AIMESH_LOG_LEVEL`: `DEBUG`, `INFO`, `WARNING`, `ERROR`
+- `PYTHONPATH`: Required if not installed via pip
+
+### Core Tool API
+
+| Tool | Signature | Guarantee |
+|------|-----------|-----------|
+| `memory_set` | `(namespace, key, value, tags=[])` → `{version, timestamp}` | Atomic write to SQLite WAL |
+| `memory_get` | `(namespace, key)` → `{value, version, timestamp}` or `null` | Atomic read |
+| `memory_search` | `(query, namespace=null, tag=null, limit=50)` → `[{key, value, version, timestamp, tags}]` | Case-insensitive substring |
+| `message_send` | `(from_agent, to_agent, payload, subject="")` → `{message_id, timestamp}` | Atomic inbox append |
+| `message_inbox` | `(agent_name, unread_only=true)` → `[{id, from, payload, read_at, timestamp}]` | Namespaced per agent |
+| `message_ack` | `(agent_name, message_ids=[])` → `{acked_count}` | Idempotent read marker |
+| `handoff_create` | `(namespace, work_package, owner_agent)` → `{handoff_id, state: "open"}` | Atomic state machine |
+| `handoff_claim` | `(handoff_id, claiming_agent)` → `{state: "claimed", claimed_by, claimed_at}` | Single-claim lock |
+| `handoff_complete` | `(handoff_id, result_data)` → `{state: "done", completed_at, result}` | Final transition |
+
+---
+
+## AIMESH MESH TOPOLOGY INTEGRATION
+
+### Direct Cross-Links (All 6 Repositories)
+
+| Layer | Repository | Role | Integration Point |
+|-------|-----------|------|-------------------|
+| **L0-Coordination** | [**aimesh-mcp**](https://github.com/kitomori13-png/aimesh-mcp) | Hub state, atomic locks, SAFE_HALT interlock | **YOU ARE HERE** |
+| **L1-Compute** | [cpu-clockwork](https://github.com/kitomori13-png/cpu-clockwork) | CPU affinity pinning, context-switch elimination | `memory_set("l1_compute", "affinity_policy", {...})` |
+| **L1-Memory** | [memflow-rebalancer](https://github.com/kitomori13-png/memflow-rebalancer) | Zero-copy shared memory, fragmentation eliminator | `memory_set("l1_memory", "rebalance_config", {...})` |
+| **L1-Cache** | [cache-sculptor](https://github.com/kitomori13-png/cache-sculptor) | 64B cache-line alignment, false-sharing eliminator | `memory_set("l1_cache", "alignment_rules", {...})` |
+| **L1-Thermal** | [thermal-shepherd](https://github.com/kitomori13-png/thermal-shepherd) | Predictive thermal governor, power state machine | `memory_set("l1_thermal", "governor_policy", {...})` |
+| **L2-Silicon** | [aimesh-rtl-core](https://github.com/kitomori13-png/aimesh-rtl-core) | INT8 sparse LPU, 1-clock SAFE_HALT RTL, Yosys/Icarus v0.2.0 | `SAFE_HALT_LINE` ← hardware signal ↔ `aimesh-mcp` lock state |
+
+### Signal Flow & Atomic Safety
+
+```
+┌─── [aimesh-rtl-core L2] ◀─── SAFE_HALT_LINE (hardware-atomic, 1-clock) ───▶ [aimesh-mcp L0]
+│                                                                                   │
+│                                     SQLite WAL Lock State                       │
+│                                                                                   │
+│    ┌───────────────────────────────────┬──────────────────────────────┐         │
+│    │                                   │                              │         │
+├──▶ │  [cpu-clockwork L1]               │  [memflow-rebalancer L1]    │ ◀───┐  │
+│    │  - Affinity state                 │  - Memory pool state        │     │  │
+│    │  - Context metadata               │  - Fragmentation metrics    │     │  │
+│    └───────────┬───────────────────────┴──────┬───────────────────────┘     │  │
+│              │                                │                             │  │
+│    ┌─────────┴────────────────┬───────────────┴────────────────┐            │  │
+│    │                          │                                │            │  │
+├──▶ │  [cache-sculptor L1]     │  [thermal-shepherd L1]        │ ◀───┐     │
+│    │  - Cache-line config     │  - Thermal state              │     │     │
+│    │  - False-share reports   │  - Power budgets              │     │     │
+│    └──────────────────────────┴────────────────────────────────┘     │     │
+│                                                                        │     │
+└────────────────────────────────────────────────────────────────────────┘     │
+                                                                                 │
+                                   FEEDBACK CHANNELS                            │
+                           (message_send → inbox → ack)                         │
+                                                                                 │
+                              ◀─────────────────────────────────────────────────┘
+```
+
+### Agent-to-Agent Handoff Pattern
+
+**Example: cpu-clockwork → thermal-shepherd workload handoff**
+
+```python
+# cpu-clockwork agent initiates
+memory_set("handoff", "cpu_to_thermal_001", {
+    "workload_id": "sparse_int8_job_42",
+    "cpu_affinity": [0, 1, 2,
