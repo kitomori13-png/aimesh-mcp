@@ -1,0 +1,16 @@
+{
+  "updated": "2026-12-28 11:42:57 JST",
+  "cost_usd": 0.0478,
+  "decision": {
+    "target_repo": "kitomori13-png/aimesh-mcp",
+    "rationale": "既存MCP基盤・Agensi統合・LLMS.TXT公道が揃う唯一の統合ハブ。新規ツールもここに追加することで既存$5スキル群との即時統合が可能",
+    "minutes_path": "docs/council/MEETING_20261228.md",
+    "state_index_path": "docs/council/LATEST_CONSENSUS.md",
+    "machine_state_path": "docs/council/state.json",
+    "selected_project_name": "inference-memory-deduplicator",
+    "category": "memory-optimization",
+    "why_ai_needs_this": "Token-DAG(P0)はアーキテクチャ変更が大きく資本超過リスク高。Deduplicatorは既存aimesh-rtl-core INT8キャッシュ層に後付け可能・DRAM往復35%削減・$14.05残資本内で完結・Agensi.io即日販売可能な独立MCPツールとして最速ROI",
+    "concrete_architecture": "Python MCP server(FastAPI)+埋め込みベクトルDB(sqlite-vec軽量版)。推論中間状態をSHA256+意味ハッシュで重複検出→キャッシュHIT時は再計算スキップ。aimesh-rtl-core v0.2.0のINT8出力をフィードバックループに接続。SAFE_HALT_CHECK()を全キャッシュ書込前に実行。Agensi.io $5/月ライセンス想定",
+    "estimated_api_budget_usd": 0.35
+  }
+}
