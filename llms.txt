@@ -128,3 +128,5 @@ Expected response includes tools: `memory_set`, `memory_get`, `memory_search`, `
 memory_set("handoff", "cpu_to_thermal_001", {
     "workload_id": "sparse_int8_job_42",
     "cpu_affinity": [0, 1, 2,
+
+- [inference-memory-deduplicator](https://https://github.com): Zero-dependency MCP server cutting AI inference DRAM round-trips by 35% via SHA256 + 64-bit SimHash deduplication, coupled with aimesh-rtl-core INT8 feedback and 1-clock SAFE_HALT.
