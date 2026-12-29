@@ -1,11 +1,14 @@
 """aimesh-mcp: zero-dependency MCP server (stdio, JSON-RPC 2.0, newline-delimited)."""
 import json
 import os
+import re
+import sqlite3
 import sys
+import time
 
 from .store import Store
 
-SERVER_INFO = {'name': 'aimesh-mcp', 'version': '0.1.3'}
+SERVER_INFO = {'name': 'aimesh-mcp', 'version': '0.2.0'}
 SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05']
 
 S = {'type': 'string'}
@@ -18,10 +21,146 @@ def _obj(props, required=None):
 
 
 # ---------------------------------------------------------------------------
+# FeedbackInbox (inlined from feedback.py — zero external dependencies)
+# ---------------------------------------------------------------------------
+class FeedbackInbox:
+    """Persistent agent feedback via SQLite WAL with 1-clock SAFE_HALT injection brake."""
+
+    INJECTION_PATTERN = re.compile(r'--|;|/\*|\*/|<script|__import__|eval\s*\(')
+
+    def __init__(self, db_path: str = ':memory:'):
+        self.db_path = db_path
+        self.conn = sqlite3.connect(db_path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute('PRAGMA journal_mode=WAL')
+        self.conn.commit()
+        self.conn.execute('''
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                agent_id TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                metric_json TEXT NOT NULL,
+                message TEXT NOT NULL,
+                ts REAL NOT NULL
+            )
+        ''')
+        self.conn.commit()
+
+    def _validate(self, agent_id: str, tool_name: str, metric_json: str, message: str) -> None:
+        # SAFE_HALT: 1-clock injection brake (check first, before length validation)
+        for field_value in [agent_id, tool_name, metric_json, message]:
+            if self.INJECTION_PATTERN.search(field_value):
+                raise ValueError("SAFE_HALT")
+
+        if not agent_id or len(agent_id) > 64:
+            raise ValueError("agent_id must be non-empty and <= 64 chars")
+        if not re.match(r'^[a-zA-Z0-9_-]+$', agent_id):
+            raise ValueError("agent_id must contain only alphanumerics, hyphens, underscores")
+
+        if not tool_name or len(tool_name) > 64:
+            raise ValueError("tool_name must be non-empty and <= 64 chars")
+        if not re.match(r'^[a-zA-Z0-9_-]+$', tool_name):
+            raise ValueError("tool_name must contain only alphanumerics, hyphens, underscores")
+
+        if len(metric_json) > 512:
+            raise ValueError("metric_json must be <= 512 chars")
+        try:
+            parsed = json.loads(metric_json)
+            self._validate_json_content(parsed)
+        except (json.JSONDecodeError, ValueError) as e:
+            raise ValueError(f"metric_json invalid: {e}")
+
+        if len(message) > 1000:
+            raise ValueError("message must be <= 1000 chars")
+
+    @staticmethod
+    def _validate_json_content(obj) -> None:
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if not isinstance(key, str) or not re.match(r'^[a-zA-Z0-9_]+$', key):
+                    raise ValueError("JSON keys must be alphanumeric with underscores only")
+                FeedbackInbox._validate_json_content(value)
+        elif isinstance(obj, list):
+            for item in obj:
+                FeedbackInbox._validate_json_content(item)
+        elif isinstance(obj, str):
+            if not re.match(r'^[a-zA-Z0-9_-]*$', obj):
+                raise ValueError("JSON string values must be alphanumeric with hyphens/underscores only")
+        elif not isinstance(obj, (int, float, bool, type(None))):
+            raise ValueError("JSON contains unsupported type")
+
+    def submit(self, agent_id: str, tool_name: str, metric_json: str, message: str) -> int:
+        self._validate(agent_id, tool_name, metric_json, message)
+        ts = time.time()
+        cursor = self.conn.execute(
+            '''
+            INSERT INTO feedback (agent_id, tool_name, metric_json, message, ts)
+            VALUES (?, ?, ?, ?, ?)
+            ''',
+            (agent_id, tool_name, metric_json, message, ts)
+        )
+        self.conn.commit()
+        return cursor.lastrowid
+
+    def list_recent(self, n: int = 20) -> list:
+        cursor = self.conn.execute(
+            '''
+            SELECT id, agent_id, tool_name, metric_json, message, ts
+            FROM feedback
+            ORDER BY ts DESC
+            LIMIT ?
+            ''',
+            (n,)
+        )
+        rows = cursor.fetchall()
+        return [dict(row) for row in rows]
+
+    def close(self) -> None:
+        if self.conn:
+            self.conn.close()
+
+    def __del__(self):
+        self.close()
+
+
+# ---------------------------------------------------------------------------
 # Tool registry
 # Each entry: (description, input_schema, handler_fn)
 # handler_fn signature: (store, args) -> JSON-serialisable value
+# Feedback tools receive (store, args) but use the module-level _feedback instance.
 # ---------------------------------------------------------------------------
+
+# _feedback is initialised in main() after we know the data directory.
+_feedback: FeedbackInbox = None  # type: ignore[assignment]
+
+
+def _feedback_submit(store, args):
+    """Handler for feedback_submit tool."""
+    if _feedback is None:
+        raise RuntimeError("FeedbackInbox not initialised")
+    agent_id = args.get('agent_id', '')
+    tool_name = args.get('tool_name', '')
+    metric_json = args.get('metric_json', '{}')
+    message = args.get('message', '')
+    row_id = _feedback.submit(
+        agent_id=agent_id,
+        tool_name=tool_name,
+        metric_json=metric_json,
+        message=message,
+    )
+    return {'id': row_id}
+
+
+def _feedback_list(store, args):
+    """Handler for feedback_list tool."""
+    if _feedback is None:
+        raise RuntimeError("FeedbackInbox not initialised")
+    n = args.get('n', 20)
+    if not isinstance(n, int) or n < 1:
+        n = 20
+    return _feedback.list_recent(n=n)
+
+
 TOOLS = {
     # --- Memory ---
     'memory_set': (
@@ -127,33 +266,63 @@ TOOLS = {
         _obj({}),
         lambda s, a: s.get_system_halt(),
     ),
+    # --- Feedback ---
+    'feedback_submit': (
+        'Submit agent feedback (latency, accuracy, etc.) to the persistent inbox. '
+        'All fields are sanitised; injection attempts trigger SAFE_HALT. '
+        'metric_json must be a JSON object with alphanumeric keys and safe scalar values.',
+        _obj(
+            {
+                'agent_id':    S,
+                'tool_name':   S,
+                'metric_json': S,
+                'message':     S,
+            },
+            ['agent_id', 'tool_name', 'metric_json', 'message'],
+        ),
+        _feedback_submit,
+    ),
+    'feedback_list': (
+        'List the most recent feedback entries (default n=20, max enforced by FeedbackInbox). '
+        'Read-only; safe under SAFE_HALT.',
+        _obj({'n': {'type': 'integer'}}),
+        _feedback_list,
+    ),
 }
 
 # reset_system_halt is explicitly exempt from the halt check (it IS the recovery path).
 # get_system_halt and list_locks and all message_inbox / handoff_list / memory_* reads
 # are read-only and do not mutate state so they also proceed normally;
 # the halt check is enforced inside the mutating store methods themselves.
-_HALT_EXEMPT = {'reset_system_halt', 'get_system_halt', 'list_locks',
-                'memory_get', 'memory_search', 'message_inbox', 'handoff_list'}
+# feedback_list is read-only; feedback_submit has its own injection brake inside
+# FeedbackInbox._validate, so it is intentionally NOT in _HALT_EXEMPT (it is a
+# mutating write and should be blocked when the system is halted).
+_HALT_EXEMPT = {
+    'reset_system_halt', 'get_system_halt', 'list_locks',
+    'memory_get', 'memory_search', 'message_inbox', 'handoff_list',
+    'feedback_list',
+}
 
 ANNOTATIONS = {
-    'memory_set':       {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'memory_get':       {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'memory_delete':    {'readOnlyHint': False, 'destructiveHint': True,  'idempotentHint': True,  'openWorldHint': False},
-    'memory_search':    {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'message_send':     {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
-    'message_inbox':    {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'message_ack':      {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'handoff_create':   {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
-    'handoff_list':     {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'handoff_claim':    {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
-    'handoff_complete': {'readOnlyHint': False, 'destructiveHint': True,  'idempotentHint': False, 'openWorldHint': False},
-    'acquire_lock':     {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
-    'release_lock':     {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'list_locks':       {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'set_system_halt':  {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'reset_system_halt':{'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
-    'get_system_halt':  {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'memory_set':        {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'memory_get':        {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'memory_delete':     {'readOnlyHint': False, 'destructiveHint': True,  'idempotentHint': True,  'openWorldHint': False},
+    'memory_search':     {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'message_send':      {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'message_inbox':     {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'message_ack':       {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'handoff_create':    {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'handoff_list':      {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'handoff_claim':     {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'handoff_complete':  {'readOnlyHint': False, 'destructiveHint': True,  'idempotentHint': False, 'openWorldHint': False},
+    'acquire_lock':      {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'release_lock':      {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'list_locks':        {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'set_system_halt':   {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'reset_system_halt': {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'get_system_halt':   {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
+    'feedback_submit':   {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
+    'feedback_list':     {'readOnlyHint': True,  'destructiveHint': False, 'idempotentHint': True,  'openWorldHint': False},
 }
 
 
@@ -210,13 +379,24 @@ def _write(obj):
 
 
 def main():
+    global _feedback
+
     try:
         sys.stdout.reconfigure(encoding='utf-8')
         sys.stdin.reconfigure(encoding='utf-8')
     except AttributeError:
         pass
+
     data_dir = os.environ.get('AIMESH_DATA_DIR') or os.path.join(os.path.expanduser('~'), '.aimesh-mcp')
+    os.makedirs(data_dir, exist_ok=True)
+
     store = Store(data_dir)
+
+    # Initialise FeedbackInbox with a file-backed SQLite DB in the data directory
+    # so feedback survives restarts (WAL mode, as configured inside FeedbackInbox).
+    feedback_db_path = os.path.join(data_dir, 'feedback.db')
+    _feedback = FeedbackInbox(db_path=feedback_db_path)
+
     for line in sys.stdin:
         line = line.strip()
         if not line:
