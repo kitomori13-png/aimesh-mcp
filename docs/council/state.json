@@ -1,8 +1,7 @@
 {
-  "council_session": 5,
+  "council_session": 6,
   "status": "COMPLETED",
+  "phase": "Phase 3 Initiated",
   "version": "0.2.0",
-  "api_calls_used": 3,
-  "estimated_cost_usd": 0.1597,
-  "mesh_files_updated": 24
+  "charter": "docs/council/PHASE3_CHARTER.md"
 }
